@@ -4,6 +4,8 @@ A self-hosted, single-user stock watchlist and technical-analysis web app with a
 
 It also ships as a native macOS app (see [desktop/README.md](desktop/README.md)).
 
+![Stock Monitor – technical analysis view of NVDA with candlesticks, SMA 50/200 and RSI](docs/screenshot.webp)
+
 > Not investment advice. The app places no orders and makes no forecasts: the technical summary describes the current state of the indicators using deterministic rules.
 
 ## Features
