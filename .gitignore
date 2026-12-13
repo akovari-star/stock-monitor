@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+stockmonitor.env
+.secret_key
+
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+frontend/e2e/screenshots/
+*.tsbuildinfo
+
+# macOS app build
+desktop/.venv/
+desktop/build/
+desktop/dist/
+*.dmg
+
+# local tooling
+.claude/
+.DS_Store

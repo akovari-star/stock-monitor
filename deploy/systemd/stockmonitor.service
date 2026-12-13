@@ -1,0 +1,36 @@
+[Unit]
+Description=Stock Monitor (FastAPI backend + static UI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stockmonitor
+Group=stockmonitor
+WorkingDirectory=/opt/stockmonitor/backend
+EnvironmentFile=/etc/stockmonitor/stockmonitor.env
+Environment=SM_ENV_FILE=/etc/stockmonitor/stockmonitor.env
+Environment=SM_STATIC_DIR=/opt/stockmonitor/frontend/dist
+ExecStart=/opt/stockmonitor/venv/bin/python -m stockmonitor
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/stockmonitor /var/log/stockmonitor
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

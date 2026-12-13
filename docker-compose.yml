@@ -1,0 +1,17 @@
+# docker compose up -d   — publishes on 127.0.0.1 only; put the HTTPS reverse proxy in front.
+services:
+  stockmonitor:
+    build: .
+    restart: always
+    env_file: ./stockmonitor.env        # copy from deploy/stockmonitor.env.example (SM_PASSWORD_HASH!)
+    environment:
+      SM_DATA_DIR: /data
+      SM_BIND: 0.0.0.0
+      SM_LOG_FILE: ""
+      SM_TRUSTED_PROXIES: "*"
+    ports:
+      - "127.0.0.1:8600:8600"
+    volumes:
+      - stockmonitor-data:/data
+volumes:
+  stockmonitor-data:

@@ -1,0 +1,15 @@
+[Unit]
+Description=Stock Monitor database backup
+
+[Service]
+Type=oneshot
+User=stockmonitor
+Group=stockmonitor
+EnvironmentFile=/etc/stockmonitor/stockmonitor.env
+Environment=SM_ENV_FILE=/etc/stockmonitor/stockmonitor.env
+ExecStart=/opt/stockmonitor/scripts/backup.sh /var/backups/stockmonitor 14
+ReadWritePaths=/var/lib/stockmonitor /var/backups/stockmonitor
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

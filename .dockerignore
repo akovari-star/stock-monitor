@@ -1,0 +1,13 @@
+**/node_modules
+**/.venv
+**/__pycache__
+frontend/dist
+frontend/test-results
+frontend/e2e/screenshots
+data
+*.db
+
+# macOS app build
+desktop/.venv/
+desktop/build/
+desktop/dist/

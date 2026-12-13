@@ -1,0 +1,10 @@
+/var/log/stockmonitor/*.log {
+    daily
+    rotate 14
+    missingok
+    notifempty
+    compress
+    delaycompress
+    create 0640 stockmonitor stockmonitor
+    # the app uses WatchedFileHandler: it reopens the file after rotation, no restart needed
+}
