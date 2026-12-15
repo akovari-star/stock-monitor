@@ -67,6 +67,9 @@ export function InstrumentView() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tick, setTick] = useState(0);
   const histKey = useRef("");
+  // scroll-back: earliest display time requested for the current symbol/range/interval
+  const [older, setOlder] = useState<{ key: string; from: number } | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
 
   // periodic refresh
   useEffect(() => {
@@ -98,33 +101,51 @@ export function InstrumentView() {
 
   // history
   const interval = ta && taInterval !== "auto" ? taInterval : undefined;
+  const curKey = `${symbol}|${range}|${interval ?? ""}`;
+  const fromT = older && older.key === curKey ? older.from : null;
   useEffect(() => {
     if (!symbol) return;
-    const key = `${symbol}|${range}|${interval ?? ""}`;
+    const key = curKey;
     const isNew = key !== histKey.current;
     histKey.current = key;
     if (isNew) {
       setLoading(true);
       setError(null);
+      setLoadingOlder(false);
       setHist((h) => (h && h.symbol === symbol ? h : null));
     }
     const ctrl = new AbortController();
     api
-      .get<History>(`/api/history/${enc(symbol)}?range=${range}${interval ? `&interval=${interval}` : ""}`, ctrl.signal)
+      .get<History>(
+        `/api/history/${enc(symbol)}?range=${range}${interval ? `&interval=${interval}` : ""}${fromT != null ? `&from_t=${fromT}` : ""}`,
+        ctrl.signal,
+      )
       .then((h) => {
         setHist(h);
         setLoading(false);
+        setLoadingOlder(false);
       })
       .catch((e) => {
         if (e.name === "AbortError") return;
         setLoading(false);
+        setLoadingOlder(false);
         if (isNew) setHist(null);
         setError(e.message);
       });
     return () => ctrl.abort();
     // intraday ranges follow the quote refresh tick
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, range, interval, ["1D", "1W", "1M"].includes(range) ? tick : 0]);
+  }, [symbol, range, interval, fromT, ["1D", "1W", "1M"].includes(range) ? tick : 0]);
+
+  // load older bars when the chart is scrolled to its left edge: double the loaded span
+  const needOlder = useCallback(() => {
+    const h = hist;
+    if (!h || !h.has_more || !h.bars.length || loadingOlder) return;
+    const minSpan: Record<string, number> = { "5m": 2, "15m": 5, "60m": 20, "1d": 120, "1wk": 730, "1mo": 3650 };
+    const span = Math.max(h.bars[h.bars.length - 1].t - h.visible_from, (minSpan[h.interval] ?? 30) * 86400);
+    setLoadingOlder(true);
+    setOlder({ key: curKey, from: h.visible_from - span });
+  }, [hist, loadingOlder, curKey]);
 
   // indicators
   const visibleInd = indicators.filter((i) => i.visible);
@@ -139,7 +160,7 @@ export function InstrumentView() {
       api
         .post<{ items: IndicatorData }>(
           `/api/indicators/${enc(symbol)}`,
-          { range, interval: interval ?? null, items: visibleInd.map((i) => ({ id: i.id, kind: i.kind, params: i.params })) },
+          { range, interval: interval ?? null, from_t: fromT, items: visibleInd.map((i) => ({ id: i.id, kind: i.kind, params: i.params })) },
           ctrl.signal,
         )
         .then((r) => setIndData(r.items))
@@ -392,6 +413,8 @@ export function InstrumentView() {
             priceHint={hint}
             loading={loading}
             error={error}
+            onNeedOlder={needOlder}
+            loadingOlder={loadingOlder}
           />
         </div>
       </div>

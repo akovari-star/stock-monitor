@@ -125,3 +125,91 @@ def test_stats_no_fabricated_fields(md):
         assert k in st
     for k in ("pe", "eps", "market_cap", "beta", "forward_pe"):
         assert k not in st  # source cannot provide -> omitted, never invented
+
+
+# ------------------------------------------------------------------ scroll-back (older history)
+DAY = 86400
+
+
+def test_known_dividend_does_not_reload_full_history(md, source):
+    # Yahoo reports the dividend at an intraday UTC time; it is stored keyed by the local date.
+    source.dividends["AAA"] = [(source.now - 3 * DAY - source.now % DAY + 14 * 3600 + 1800, 0.25)]
+    md.refresh_series("AAA", "1d")
+    md.refresh_series("AAA", "1d", force=True)
+    md.refresh_series("AAA", "1d", force=True)
+    full = [c for c in history_calls(source, "AAA", "1d") if c[4]]
+    assert len(full) == 1  # only the initial download
+
+
+def test_daily_from_t_extends_visible_range(md):
+    h = md.history("AAA", "3M")
+    assert h["has_more"] is True
+    ext = md.history("AAA", "3M", from_t=h["visible_from"] - 120 * DAY)
+    assert ext["visible_from"] < h["visible_from"] - 100 * DAY
+    assert len(ext["bars"]) > len(h["bars"]) + 60
+    # header change still refers to the selected range
+    assert ext["change_pct"] == pytest.approx(h["change_pct"])
+    assert ext["bars"][-1] == h["bars"][-1]
+
+
+def test_all_range_has_no_more(md):
+    h = md.history("AAA", "ALL")
+    assert h["has_more"] is False
+
+
+def test_intraday_backfill_from_source(md, source):
+    h = md.history("AAA", "1D")  # 5m, initial download covers ~8 days
+    st = md.db.one("SELECT first_ts, fetched_at FROM series_state WHERE symbol='AAA' AND interval='5m'")
+    assert st["first_ts"] > source.now - 9 * DAY
+    assert h["has_more"] is True
+    n_calls = len(history_calls(source, "AAA", "5m"))
+    ext = md.history("AAA", "1D", from_t=h["visible_from"] - 20 * DAY)
+    calls = history_calls(source, "AAA", "5m")
+    assert len(calls) == n_calls + 1
+    st2 = md.db.one("SELECT first_ts, fetched_at FROM series_state WHERE symbol='AAA' AND interval='5m'")
+    assert st2["first_ts"] < st["first_ts"] - 10 * DAY
+    assert st2["fetched_at"] == st["fetched_at"]  # a backfill is not a refresh of the latest bars
+    assert ext["visible_from"] < h["visible_from"] - 15 * DAY
+
+
+def test_intraday_backfill_stops_at_source_limit(md, source):
+    h = md.history("AAA", "1D")
+    # far beyond the fake source's ~59-day intraday limit (the fake does not declare
+    # max_lookback, so the second attempt is the one that finds nothing older)
+    md.history("AAA", "1D", from_t=h["visible_from"] - 200 * DAY)
+    md.history("AAA", "1D", from_t=h["visible_from"] - 200 * DAY)
+    n = len(history_calls(source, "AAA", "5m"))
+    again = md.history("AAA", "1D", from_t=h["visible_from"] - 200 * DAY)
+    # nothing older exists: marked exhausted, no further downloads, has_more only for stored bars
+    assert len(history_calls(source, "AAA", "5m")) == n
+    assert again["visible_from"] == again["bars"][0]["t"]
+    assert again["has_more"] is False
+
+
+def test_backfill_survives_source_error(md, source):
+    h = md.history("AAA", "1D")
+    source.fail = True
+    ext = md.history("AAA", "1D", from_t=h["visible_from"] - 20 * DAY)
+    assert ext["bars"]  # stored data still served
+
+
+def test_history_api_from_t(client):
+    h = client.get("/api/history/AAA", params={"range": "3M"}).json()
+    ext = client.get("/api/history/AAA", params={"range": "3M", "from_t": h["visible_from"] - 200 * DAY}).json()
+    assert ext["visible_from"] < h["visible_from"]
+    r = client.post("/api/indicators/AAA", json={"range": "3M", "from_t": ext["visible_from"],
+                                                  "items": [{"id": "s", "kind": "sma", "params": {"period": 20}}]})
+    assert r.status_code == 200
+    pts = r.json()["items"]["s"]["lines"]
+    first = min(p["t"] for line in pts.values() for p in line)
+    assert first <= ext["visible_from"] + 3 * DAY
+    assert client.get("/api/history/AAA", params={"range": "3M", "from_t": "x"}).status_code == 422
+
+
+def test_backfill_respects_declared_lookback(md, source):
+    source.max_lookback = lambda iv: 59 * DAY if iv in ("5m", "15m") else None
+    h = md.history("AAA", "1D")
+    ext = md.history("AAA", "1D", from_t=h["visible_from"] - 200 * DAY)
+    start = history_calls(source, "AAA", "5m")[-1][3]
+    assert start >= source.now - 59 * DAY  # never asks beyond the source's limit
+    assert ext["has_more"] is (ext["visible_from"] > ext["bars"][0]["t"])

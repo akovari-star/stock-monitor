@@ -7,7 +7,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 PY="$HERE/.venv/bin/python"
-VERSION=1.0.0
+VERSION=1.1.0
 
 echo "==> frontend"
 (cd "$ROOT/frontend" && { [ -d node_modules ] || npm ci --no-audit --no-fund; } && npm run build >/dev/null)

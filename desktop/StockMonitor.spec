@@ -4,7 +4,7 @@ from PyInstaller.utils.hooks import collect_submodules
 
 HERE = Path(SPECPATH)
 ROOT = HERE.parent
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 hidden = (collect_submodules("uvicorn") + collect_submodules("stockmonitor")
           + ["webview.platforms.cocoa", "UserNotifications", "PyObjCTools.AppHelper"])

@@ -91,6 +91,7 @@ class IndicatorSpec(BaseModel):
 class IndicatorsIn(BaseModel):
     range: str = "1Y"
     interval: Optional[str] = None
+    from_t: Optional[int] = Field(None, ge=-5_000_000_000, le=5_000_000_000)
     items: List[IndicatorSpec] = Field(default_factory=list, max_length=40)
 
 
@@ -414,20 +415,21 @@ def create_app(settings: Optional[Settings] = None, source: Optional[DataSource]
         }
 
     @app.get("/api/history/{symbol}")
-    def history(symbol: str, range: str = "1D", interval: Optional[str] = None, warmup: int = Query(0, ge=0, le=1000)):
+    def history(symbol: str, range: str = "1D", interval: Optional[str] = None, warmup: int = Query(0, ge=0, le=1000),
+                from_t: Optional[int] = Query(None, ge=-5_000_000_000, le=5_000_000_000)):
         sym = norm_symbol(symbol)
         if range not in RANGES:
             raise HTTPException(400, "invalid range")
         if interval is not None and interval not in ALL_INTERVALS:
             raise HTTPException(400, "invalid interval")
-        return svc.md.history(sym, range, interval, warmup)
+        return svc.md.history(sym, range, interval, warmup, from_t=from_t)
 
     @app.post("/api/indicators/{symbol}")
     def indicators(symbol: str, body: IndicatorsIn):
         sym = norm_symbol(symbol)
         if body.range not in RANGES:
             raise HTTPException(400, "invalid range")
-        h = svc.md.history(sym, body.range, body.interval, warmup=0)
+        h = svc.md.history(sym, body.range, body.interval, warmup=0, from_t=body.from_t)
         iv = h["interval"]
         df = svc.md.load_frame(sym, iv)
         vis = h["visible_from"]

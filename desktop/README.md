@@ -4,7 +4,7 @@ A standalone Mac app. It runs the same backend and UI as the server version, in 
 
 ## Usage
 
-1. Open `StockMonitor-1.0.0-arm64.dmg` and drag **Stock Monitor** to Applications.
+1. Open `StockMonitor-1.1.0-arm64.dmg` and drag **Stock Monitor** to Applications.
 2. On first launch:
    - **If the build is not signed with a Developer ID,** macOS shows a warning. Right-click the app and choose **Open**; you only need to do this once.
    - **On macOS 15 or later,** that may not be enough. Go to System Settings → Privacy & Security and click "Open Anyway".
@@ -79,13 +79,13 @@ To launch on other Macs without a warning, the app needs an Apple Developer ID (
 3. Notarize the `.dmg`:
 
    ```bash
-   xcrun notarytool submit desktop/dist/StockMonitor-1.0.0-arm64.dmg --keychain-profile stockmonitor --wait
+   xcrun notarytool submit desktop/dist/StockMonitor-1.1.0-arm64.dmg --keychain-profile stockmonitor --wait
    ```
 
 4. Staple the notarization ticket to the `.dmg`:
 
    ```bash
-   xcrun stapler staple desktop/dist/StockMonitor-1.0.0-arm64.dmg
+   xcrun stapler staple desktop/dist/StockMonitor-1.1.0-arm64.dmg
    ```
 
 ## How it works

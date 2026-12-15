@@ -54,6 +54,8 @@ export interface History {
   currency?: string;
   bars: Bar[];
   visible_from: number;
+  /** older bars can be loaded by scrolling left (from_t) */
+  has_more?: boolean;
   base: number;
   last: number;
   change: number;

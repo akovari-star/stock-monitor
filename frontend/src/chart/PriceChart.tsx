@@ -35,6 +35,9 @@ interface Props {
   priceHint?: number | null;
   loading: boolean;
   error: string | null;
+  /** called when the user scrolls to the left edge and the history has older bars */
+  onNeedOlder?: () => void;
+  loadingOlder?: boolean;
 }
 
 const GREEN = "#30d158";
@@ -62,8 +65,13 @@ export function PriceChart(p: Props) {
   const [indLegend, setIndLegend] = useState<{ label: string; color: string; value: number }[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [popPos, setPopPos] = useState<{ x: number; y: number } | null>(null);
+  const [atStart, setAtStart] = useState(false);
   const propsRef = useRef(p);
   propsRef.current = p;
+  const olderRequested = useRef(false);
+  // older data is only requested after the user has panned/zoomed (not after fitContent)
+  const userMoved = useRef(false);
+  const prevData = useRef<{ key: string; first: number } | null>(null);
 
   const intraday = p.history ? ["5m", "15m", "60m"].includes(p.history.interval) : false;
   const digits = p.history?.bars.length ? priceDigits(p.history.last, p.priceHint) : 2;
@@ -202,6 +210,12 @@ export function PriceChart(p: Props) {
     const chart = chartRef.current!;
     const s = mainRef.current;
     if (!s) return;
+    // older bars prepended (scroll-back): remember the view to keep it in place
+    const curKey = p.history ? `${p.history.symbol}|${p.history.range}|${p.history.interval}` : "";
+    const prev = prevData.current;
+    const keepRange = prev && prev.key === curKey && bars.length && bars[0].t < prev.first
+      ? chart.timeScale().getVisibleLogicalRange()
+      : null;
     const ohlc = p.chartType === "candle" || p.chartType === "ohlc";
     if (ohlc) s.setData(bars.map((b) => ({ time: toTime(b.t), open: b.o, high: b.h, low: b.l, close: b.c })) as any);
     else s.setData(bars.map((b) => ({ time: toTime(b.t), value: b.c })) as any);
@@ -276,6 +290,13 @@ export function PriceChart(p: Props) {
     axisRef.current.setTimes(bars.map((b) => b.t));
     drawPrim.current.axis = axisRef.current;
     drawPrim.current.update();
+    if (keepRange && prev) {
+      let added = 0;
+      while (added < bars.length && bars[added].t < prev.first) added++;
+      chart.timeScale().setVisibleLogicalRange({ from: keepRange.from + added, to: keepRange.to + added });
+    }
+    prevData.current = bars.length ? { key: curKey, first: bars[0].t } : null;
+    olderRequested.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.history, p.chartType, p.showVolume, p.showEvents, p.ta, digits]);
 
@@ -284,6 +305,7 @@ export function PriceChart(p: Props) {
   useEffect(() => {
     const chart = chartRef.current!;
     if (!bars.length) return;
+    userMoved.current = false;
     chart.timeScale().fitContent();
     chart.priceScale("right").applyOptions({ autoScale: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -604,15 +626,33 @@ export function PriceChart(p: Props) {
       }
     };
 
+    const onUser = () => {
+      userMoved.current = true;
+    };
+    el.addEventListener("mousedown", onUser, true);
+    el.addEventListener("wheel", onUser, { capture: true, passive: true });
+    el.addEventListener("touchstart", onUser, { capture: true, passive: true });
     el.addEventListener("mousedown", onDown, true);
     window.addEventListener("mousemove", onMove, true);
     window.addEventListener("mouseup", onUp, true);
     el.addEventListener("dblclick", onDbl, true);
     window.addEventListener("keydown", onKey);
     const ts = chartRef.current!.timeScale();
-    const onRange = () => updatePop();
+    const onRange = (lr: { from: number; to: number } | null) => {
+      updatePop();
+      const cur = propsRef.current;
+      const near = !!lr && lr.from < 3;
+      setAtStart(near && !cur.history?.has_more && !!cur.history?.bars.length);
+      if (near && userMoved.current && cur.history?.has_more && cur.onNeedOlder && !cur.loadingOlder && !olderRequested.current) {
+        olderRequested.current = true;
+        cur.onNeedOlder();
+      }
+    };
     ts.subscribeVisibleLogicalRangeChange(onRange);
     return () => {
+      el.removeEventListener("mousedown", onUser, true);
+      el.removeEventListener("wheel", onUser, true);
+      el.removeEventListener("touchstart", onUser, true);
       el.removeEventListener("mousedown", onDown, true);
       window.removeEventListener("mousemove", onMove, true);
       window.removeEventListener("mouseup", onUp, true);
@@ -670,6 +710,8 @@ export function PriceChart(p: Props) {
       {legendEl}
       <div ref={boxRef} style={{ position: "absolute", inset: 0, top: 20 }} />
       {p.loading && !bars.length && <div className="chart-msg">{t("loading")}</div>}
+      {p.loadingOlder && <div className="chart-edge-msg">{t("loadingOlder")}</div>}
+      {!p.loadingOlder && atStart && <div className="chart-edge-msg">{t("noOlderData")}</div>}
       {p.error && !bars.length && <div className="chart-msg">{p.error}</div>}
       {!p.loading && !p.error && p.history && !bars.length && <div className="chart-msg">{t("noData")}</div>}
       {selDrawing && popPos && p.ta && (

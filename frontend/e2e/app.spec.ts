@@ -65,6 +65,22 @@ test("technical analysis mode with indicators, drawing and summary", async ({ pa
   }).toBeGreaterThan(0);
 });
 
+test("scrolling left loads older history", async ({ page }) => {
+  await login(page);
+  await page.locator('[role="option"][data-symbol="AAA"]').click();
+  await page.getByRole("tab", { name: "3M", exact: true }).click();
+  await page.getByRole("button", { name: "Technical analysis" }).click();
+  const chart = page.getByTestId("chart");
+  const box = (await chart.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+  const older = page.waitForRequest((r) => r.url().includes("/api/history/AAA") && r.url().includes("from_t="));
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(-400, 0);
+  const req = await older;
+  const res = await (await req.response())!.json();
+  expect(res.bars.length).toBeGreaterThan(80);
+  expect(res.visible_from).toBeLessThan(Date.now() / 1000 - 150 * 86400);
+});
+
 test("compare view", async ({ page }) => {
   await login(page);
   await page.getByRole("button", { name: /Összehasonlítás|Compare/ }).first().click();

@@ -69,8 +69,52 @@ class MarketData:
         self.settings = settings
         self._locks: Dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
+        # (symbol, interval) -> oldest stored ts for which the source had nothing older
+        self._exhausted: Dict[Tuple[str, str], int] = {}
 
     # ------------------------------------------------------------ helpers
+    # ------------------------------------------------------------ older history (scroll-back)
+    def can_extend(self, symbol: str, interval: str) -> bool:
+        """True if the source can serve intraday bars older than what is stored."""
+        if interval not in INITIAL_INTRADAY:
+            return False
+        st = self._state(symbol, interval)
+        if not st or not st["first_ts"]:
+            return False
+        if self._exhausted.get((symbol, interval)) == st["first_ts"]:
+            return False
+        lb = self.source.max_lookback(interval)
+        return lb is None or st["first_ts"] > now() - lb + 2 * DAY
+
+    def extend_back(self, symbol: str, interval: str, target_utc: int) -> bool:
+        """Download intraday bars between ``target_utc`` and the oldest stored bar.
+        Returns True if older bars were added."""
+        if not self.can_extend(symbol, interval):
+            return False
+        st = self._state(symbol, interval)
+        first = st["first_ts"]
+        lb = self.source.max_lookback(interval)
+        target = int(target_utc)
+        if lb is not None:
+            target = max(target, now() - lb + DAY)
+        if target >= first - INTERVAL_SECONDS[interval]:
+            return False
+        with self._lock(f"{symbol}|{interval}"):
+            try:
+                hist = self.source.history(symbol, interval, start=target, end=first)
+            except SourceError as exc:
+                log.warning("backfill failed", extra={"symbol": symbol, "interval": interval, "error": str(exc)})
+                return False
+            older = [b for b in hist.bars if b[0] < first]
+            if not older:
+                self._exhausted[(symbol, interval)] = first
+                return False
+            self._store(symbol, hist)
+            # a backfill is not a refresh of the latest bars: keep the previous fetch time
+            self.db.execute("UPDATE series_state SET fetched_at=? WHERE symbol=? AND interval=?",
+                            (st["fetched_at"], symbol, interval))
+            return True
+
     def _lock(self, key: str) -> threading.Lock:
         with self._locks_guard:
             lk = self._locks.get(key)
@@ -253,13 +297,16 @@ class MarketData:
             return SeriesStatus(stale=True, error=msg, fetched_at=st["fetched_at"])
 
     def _has_new_corporate_action(self, symbol: str, hist: History) -> bool:
+        # events are stored keyed by local trading date (see _store), so compare on that key;
+        # comparing raw UTC timestamps made every recent dividend look "new"
+        tzname = hist.meta.timezone or (self.instrument(symbol) or {}).get("timezone")
         if hist.splits:
             last = self.db.one("SELECT MAX(ts) m FROM events WHERE symbol=? AND type='split'", (symbol,))["m"] or 0
-            if any(ts > last for ts, _, _ in hist.splits):
+            if any(local_date_epoch(ts, tzname) > last for ts, _, _ in hist.splits):
                 return True
         if hist.dividends:
             last = self.db.one("SELECT MAX(ts) m FROM events WHERE symbol=? AND type='div'", (symbol,))["m"] or 0
-            if any(ts > last for ts, _ in hist.dividends):
+            if any(local_date_epoch(ts, tzname) > last for ts, _ in hist.dividends):
                 return True
         return False
 
@@ -336,7 +383,10 @@ class MarketData:
         return {"dividends": divs, "splits": splits}
 
     # ------------------------------------------------------------ history API
-    def history(self, symbol: str, range_code: str, interval: Optional[str] = None, warmup: int = 0) -> dict:
+    def history(self, symbol: str, range_code: str, interval: Optional[str] = None, warmup: int = 0,
+                from_t: Optional[int] = None) -> dict:
+        """Bars for a range. ``from_t`` (display time) extends the returned data further back
+        than the range start (chart scroll-back); change/base still refer to the range."""
         if range_code not in RANGES:
             raise ValueError("invalid range")
         inst = self.ensure_instrument(symbol)
@@ -345,6 +395,11 @@ class MarketData:
         if iv not in ALL_INTERVALS:
             raise ValueError("invalid interval")
         df, status = self.get_frame(symbol, iv)
+        base_iv = "1d" if iv in DERIVED_INTERVALS else iv
+        if from_t is not None and not df.empty and from_t < int(df.index[0]) and base_iv in INITIAL_INTRADAY:
+            # display time is exchange-local; one day of margin covers any UTC offset
+            if self.extend_back(symbol, base_iv, int(from_t) - DAY):
+                df = self.load_frame(symbol, iv)
         if df.empty:
             raise NotAvailable("no data")
         last_t = int(df.index[-1])
@@ -369,6 +424,8 @@ class MarketData:
             base = float(df["c"].iloc[first_vis - 1])
         else:
             base = float(df["c"].iloc[first_vis])
+        if from_t is not None:
+            first_vis = min(first_vis, int(np.searchsorted(idx, int(from_t), side="left")))
         lo = max(0, first_vis - max(0, warmup))
         out = df.iloc[lo:]
         last = float(df["c"].iloc[-1])
@@ -385,6 +442,7 @@ class MarketData:
             "currency": inst.get("currency"),
             "bars": frame_to_bars(out),
             "visible_from": vis_from,
+            "has_more": bool(first_vis > 0 or self.can_extend(symbol, base_iv)),
             "base": base,
             "last": last,
             "change": last - base,

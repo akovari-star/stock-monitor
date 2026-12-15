@@ -18,6 +18,7 @@ It also ships as a native macOS app (see [desktop/README.md](desktop/README.md))
   - Ranges: 1D, 1W, 1M, 3M, 6M, YTD, 1Y, 2Y, 5Y, 10Y and ALL, with automatic resolution.
   - Chart types: area, line, candlestick or OHLC.
   - Linear or log scale, volume, dividend and split markers, fullscreen.
+  - Scroll left to load older history automatically, back to the data source's limit for the current resolution.
   - A statistics table that shows only real data.
 - **Technical analysis**
   - Indicators: SMA, EMA, RSI, MACD, Bollinger Bands, ATR, ADX, Stochastic, VWAP, OBV, Ichimoku and Fibonacci.
